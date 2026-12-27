@@ -1,92 +1,91 @@
 package com.jarbas.tamagotchi
 
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-
 class JarbasVitalEngine {
 
-    fun xpForNextLevel(level: Int): Long {
-        val clamped = level.coerceIn(1, JarbasSaveState.MAX_LEVEL)
-        return 450L + (clamped * clamped * 55L)
+    companion object {
+        const val DAILY_XP_CAP = 350
     }
 
-    fun applyElapsedMinutes(state: JarbasSaveState, minutes: Float): JarbasSaveState {
-        if (state.status == LifeStatus.DEAD || minutes <= 0f) return state
-        val m = minutes.coerceAtMost(720f)
-        val hunger = (state.hunger - m * 0.14f).coerceIn(0f, 100f)
-        val hydration = (state.hydration - m * 0.18f).coerceIn(0f, 100f)
-        val overfeed = (state.overfeedLoad - m * 0.25f).coerceAtLeast(0f)
-        val overhydr = (state.overhydrationLoad - m * 0.30f).coerceAtLeast(0f)
-        val boredom = (state.boredom + m * 0.22f).coerceIn(0f, 100f)
+    fun xpNeededForLevel(level: Int): Int {
+        val safeLevel = level.coerceAtLeast(1)
+        return 180 + (safeLevel * 95)
+    }
 
-        var pee = state.peeTimerMin + m * 0.12f
-        var poop = state.poopTimerMin + m * 0.08f
-        var vomit = state.vomitTimerMin
-        var passes = state.cleanPassesRequired
+    fun applyElapsedMinutes(state: JarbasSaveState, elapsedMinutes: Float): JarbasSaveState {
+        if (elapsedMinutes <= 0f) return state
+        if (state.status == LifeStatus.DEAD) {
+            return state.copy(lastTickMs = System.currentTimeMillis())
+        }
 
-        if (pee >= 60f) { vomit += 20f; pee = 0f; passes += 1 }
-        if (poop >= 90f) { passes += 2; poop = 0f }
+        val hungerDecay = elapsedMinutes * 0.14f
+        val hydrationDecay = elapsedMinutes * 0.18f
+        val hygieneDecay = elapsedMinutes * 0.10f
+        val boredomGain = elapsedMinutes * 0.16f
 
-        val dirtPenalty = (passes * 1.4f + if (vomit > 0f) 6f else 0f)
-        val hygiene = (state.hygiene - m * 0.10f - dirtPenalty * 0.05f).coerceIn(0f, 100f)
+        val nextHunger = (state.hunger - hungerDecay).coerceIn(0f, 100f)
+        val nextHydration = (state.hydration - hydrationDecay).coerceIn(0f, 100f)
+        val nextHygiene = (state.hygiene - hygieneDecay).coerceIn(0f, 100f)
+        val nextBoredom = (state.boredom + boredomGain).coerceIn(0f, 100f)
 
-        var health = state.health
-        if (hunger <= 0f || hydration <= 0f) health -= m * 0.35f
-        if (overfeed > 80f || overhydr > 80f) health -= m * 0.50f
-        if (hygiene < 20f) health -= m * 0.20f
-        health = health.coerceIn(0f, 100f)
+        var nextHealth = state.health
+        if (nextHunger < 20f || nextHydration < 20f || nextHygiene < 20f) {
+            nextHealth = (nextHealth - elapsedMinutes * 0.08f).coerceIn(0f, 100f)
+        } else if (nextHunger > 60f && nextHydration > 60f && nextHygiene > 60f) {
+            nextHealth = (nextHealth + elapsedMinutes * 0.03f).coerceIn(0f, 100f)
+        }
 
-        val status = when {
-            health <= 0f -> LifeStatus.DEAD
-            health < 25f -> LifeStatus.CRITICAL
-            health < 60f || hygiene < 25f -> LifeStatus.SICK
+        val nextStatus = when {
+            nextHealth <= 0f -> LifeStatus.DEAD
+            nextHealth < 35f || nextHunger < 15f || nextHydration < 15f -> LifeStatus.CRITICAL
+            nextHealth < 70f || nextHygiene < 30f -> LifeStatus.SICK
             else -> LifeStatus.HEALTHY
         }
 
         return state.copy(
-            hunger = hunger,
-            hydration = hydration,
-            hygiene = hygiene,
-            health = health,
-            boredom = boredom,
-            overfeedLoad = overfeed,
-            overhydrationLoad = overhydr,
-            peeTimerMin = pee,
-            poopTimerMin = poop,
-            vomitTimerMin = vomit,
-            cleanPassesRequired = passes,
-            totalActiveMinutes = state.totalActiveMinutes + m.toLong(),
-            status = status
+            hunger = nextHunger,
+            hydration = nextHydration,
+            hygiene = nextHygiene,
+            boredom = nextBoredom,
+            health = nextHealth,
+            status = nextStatus,
+            totalActiveMinutes = state.totalActiveMinutes + elapsedMinutes.toLong(),
+            lastTickMs = System.currentTimeMillis()
         )
     }
 
-    fun awardCareXp(state: JarbasSaveState, baseXp: Int, nowMs: Long = System.currentTimeMillis()): JarbasSaveState {
-        if (state.status == LifeStatus.DEAD || state.status == LifeStatus.CRITICAL) return state
-        val dayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs))
-        val todayEarned = if (state.dailyXpDateKey == dayKey) state.dailyXpEarned else 0
-        val allowed = (JarbasSaveState.DAILY_XP_CAP - todayEarned).coerceAtLeast(0)
-        val granted = baseXp.coerceAtMost(allowed)
-        if (granted <= 0) return state
+    fun awardCareXp(state: JarbasSaveState, baseXp: Int): JarbasSaveState {
+        val remainingCap = (DAILY_XP_CAP - state.dailyXpEarned).coerceAtLeast(0)
+        if (remainingCap <= 0 || baseXp <= 0) {
+            return state.copy(lastTickMs = System.currentTimeMillis())
+        }
+
+        val grantedXp = baseXp.coerceAtMost(remainingCap)
+        val nextDailyXp = state.dailyXpEarned + grantedXp
 
         val updatedPets = state.pets.map { pet ->
-            if (pet.id != state.activePetId || !pet.unlocked) pet
-            else {
-                var lvl = pet.level
-                var xp = pet.xp + granted
-                while (lvl < JarbasSaveState.MAX_LEVEL && xp >= xpForNextLevel(lvl)) {
-                    xp -= xpForNextLevel(lvl)
-                    lvl += 1
+            if (pet.id != state.activePetId) {
+                pet
+            } else {
+                var level = pet.level.coerceAtLeast(1)
+                var xp = pet.xp + grantedXp
+
+                while (level < JarbasSaveState.MAX_LEVEL) {
+                    val needed = xpNeededForLevel(level)
+                    if (xp >= needed) {
+                        xp -= needed
+                        level++
+                    } else {
+                        break
+                    }
                 }
-                val mat = (pet.maturityPoints + granted / 25).coerceAtMost(1000)
-                pet.copy(level = lvl, xp = xp, maturityPoints = mat)
+                pet.copy(level = level, xp = xp)
             }
         }
 
         return state.copy(
-            dailyXpDateKey = dayKey,
-            dailyXpEarned = todayEarned + granted,
-            pets = updatedPets
+            pets = updatedPets,
+            dailyXpEarned = nextDailyXp,
+            lastTickMs = System.currentTimeMillis()
         )
     }
 }
