@@ -25,6 +25,39 @@
             android:textColor="#E6EDF3"
             android:textSize="14sp" />
 
+        <Switch
+            android:id="@+id/swOnlineMode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Modo Online (fallback multi-API)"
+            android:textColor="#E6EDF3" />
+
+        <EditText
+            android:id="@+id/etPrompt"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="#161B22"
+            android:hint="Falar ou pesquisar com J.A.R.B.A.S."
+            android:padding="12dp"
+            android:textColor="#E6EDF3"
+            android:textColorHint="#8B949E" />
+
+        <Button
+            android:id="@+id/btnAsk"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Conversar / Falar" />
+
+        <Button
+            android:id="@+id/btnApiConfig"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Configurar APIs (Manual)" />
+
         <Button android:id="@+id/btnFeed" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Dar comida" />
         <Button android:id="@+id/btnWater" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Dar agua" />
         <Button android:id="@+id/btnClean" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Limpar" />
