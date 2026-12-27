@@ -112,18 +112,19 @@ class OverlayService : Service() {
             private val visor = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0F172A") }
             private val eye = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#00E5FF") }
             private val brow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                strokeWidth = 6f
-                strokeCap = Paint.Cap.ROUND
+                color = Color.WHITE; strokeWidth = 6f; strokeCap = Paint.Cap.ROUND
+            }
+            private val crack = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#E0F2FE"); strokeWidth = 4f
             }
             private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 23f }
 
             override fun onDraw(c: Canvas) {
-                val bob = (sin(animTick.toDouble()) * 5.0).toFloat()
-                val step = (sin(animTick * 1.6) * 10.0).toFloat()
+                val danceBoost = if (currentReaction.state == EmoState.DANCING) 2.2f else 1f
+                val bob = (sin(animTick.toDouble() * danceBoost) * 6.0).toFloat()
+                val step = (sin(animTick * 1.6 * danceBoost) * 11.0).toFloat()
                 val cx = width * 0.5f
 
-                // Balão de fala
                 c.drawRoundRect(14f, 8f, width - 14f, 54f, 16f, 16f, bubble)
                 c.drawText(currentReaction.bubbleText.take(24), 26f, 38f, txt)
 
@@ -136,24 +137,19 @@ class OverlayService : Service() {
                     val dst = RectF(cx - dw / 2f, height - dh + bob, cx + dw / 2f, height + bob)
                     c.drawBitmap(bmp, null, dst, null)
                 } else {
-                    // Fallback mecha chibi com corpo completo
                     c.drawLine(cx, 66f + bob, cx, 88f + bob, brow)
                     c.drawCircle(cx, 64f + bob, 7f, eye)
-
                     c.drawRoundRect(cx - 56f, 86f + bob, cx + 56f, 186f + bob, 32f, 32f, armor)
                     c.drawRoundRect(cx - 42f, 104f + bob, cx + 42f, 160f + bob, 18f, 18f, visor)
-
                     c.drawRect(cx - 18f, 184f + bob, cx + 18f, 202f + bob, dark)
-                    val armSwing = if (currentReaction.state == EmoState.ANGRY) -step else step * 0.5f
+                    val armSwing = if (currentReaction.state == EmoState.ANGRY) -step else step * 0.6f
                     c.drawRoundRect(cx - 98f, 208f + bob + armSwing, cx - 60f, 304f + bob + armSwing, 18f, 18f, armor)
                     c.drawCircle(cx - 79f, 306f + bob + armSwing, 14f, trim)
                     c.drawRoundRect(cx + 60f, 208f + bob - armSwing, cx + 98f, 304f + bob - armSwing, 18f, 18f, armor)
                     c.drawCircle(cx + 79f, 306f + bob - armSwing, 14f, trim)
-
                     c.drawRoundRect(cx - 64f, 198f + bob, cx + 64f, 326f + bob, 26f, 26f, armor)
                     c.drawCircle(cx, 254f + bob, 18f, trim)
                     c.drawCircle(cx, 254f + bob, 9f, eye)
-
                     c.drawRect(cx - 52f, 322f + bob, cx + 52f, 342f + bob, dark)
                     c.drawRoundRect(cx - 54f, 340f + bob, cx - 12f, 412f + bob + step * 0.4f, 14f, 14f, armor)
                     c.drawRoundRect(cx - 60f, 402f + bob + step * 0.4f, cx - 8f, 434f + bob + step * 0.4f, 12f, 12f, trim)
@@ -161,7 +157,6 @@ class OverlayService : Service() {
                     c.drawRoundRect(cx + 8f, 402f + bob - step * 0.4f, cx + 60f, 434f + bob - step * 0.4f, 12f, 12f, trim)
                 }
 
-                // Camada de olhos e sobrancelhas estilo EMO
                 val lookDx = currentReaction.lookX * 14f
                 val lookDy = currentReaction.lookY * 10f
                 val blink = (animTick % 16f) > 15.2f
@@ -169,7 +164,8 @@ class OverlayService : Service() {
                 eye.color = when (currentReaction.state) {
                     EmoState.ANGRY, EmoState.ANNOYED -> Color.parseColor("#FB7185")
                     EmoState.SICK -> Color.parseColor("#A3E635")
-                    EmoState.HAPPY -> Color.parseColor("#34D399")
+                    EmoState.HAPPY, EmoState.DANCING -> Color.parseColor("#34D399")
+                    EmoState.CRACKED -> Color.parseColor("#E2E8F0")
                     else -> Color.parseColor("#00E5FF")
                 }
 
@@ -178,13 +174,19 @@ class OverlayService : Service() {
                     c.drawLine(cx - 34f + lookDx, eyeY, cx - 10f + lookDx, eyeY, brow)
                     c.drawLine(cx + 10f + lookDx, eyeY, cx + 34f + lookDx, eyeY, brow)
                 } else {
-                    c.drawCircle(cx - 21f + lookDx, eyeY, 11f, eye)
-                    c.drawCircle(cx + 21f + lookDx, eyeY, 11f, eye)
+                    c.drawRoundRect(cx - 34f + lookDx, eyeY - 12f, cx - 10f + lookDx, eyeY + 12f, 6f, 6f, eye)
+                    c.drawRoundRect(cx + 10f + lookDx, eyeY - 12f, cx + 34f + lookDx, eyeY + 12f, 6f, 6f, eye)
                 }
 
                 if (currentReaction.state == EmoState.ANGRY || currentReaction.state == EmoState.ANNOYED) {
                     c.drawLine(cx - 36f + lookDx, eyeY - 24f, cx - 8f + lookDx, eyeY - 12f, brow)
                     c.drawLine(cx + 36f + lookDx, eyeY - 24f, cx + 8f + lookDx, eyeY - 12f, brow)
+                }
+
+                if (currentReaction.state == EmoState.CRACKED) {
+                    c.drawLine(cx - 42f, 104f + bob, cx + 38f, 158f + bob, crack)
+                    c.drawLine(cx + 34f, 108f + bob, cx - 22f, 156f + bob, crack)
+                    c.drawLine(cx - 8f, 104f + bob, cx + 4f, 140f + bob, crack)
                 }
             }
         }
@@ -245,13 +247,10 @@ class OverlayService : Service() {
                     )
                 }
 
-                // Tremor curto estilo EMO sem perder baseX
                 val intensity = currentReaction.shakeIntensity
-                if (intensity > 0.5f && now <= reactionUntilMs) {
-                    shakeOffsetX = (sin(animTick * 7.5) * intensity * 2.4).toInt()
-                } else {
-                    shakeOffsetX = 0
-                }
+                shakeOffsetX = if (intensity > 0.5f && now <= reactionUntilMs) {
+                    (sin(animTick * 7.5) * intensity * 2.4).toInt()
+                } else 0
 
                 lpRef?.let { params ->
                     val targetX = baseX + shakeOffsetX
@@ -287,15 +286,11 @@ class OverlayService : Service() {
         reactionUntilMs = System.currentTimeMillis() + reaction.durationMs.coerceAtLeast(1500L)
         reaction.speechText?.let { speak(it) }
         view.invalidate()
-        if (vibrate || useFlash) {
-            attentionPulse(useFlash = useFlash)
-        }
+        if (vibrate || useFlash) attentionPulse(useFlash = useFlash)
     }
 
     private fun speak(text: String) {
-        if (ttsReady) {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarbas_ov")
-        }
+        if (ttsReady) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarbas_ov")
     }
 
     private fun attentionPulse(useFlash: Boolean = false) {
