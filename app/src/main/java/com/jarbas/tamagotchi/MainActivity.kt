@@ -8,6 +8,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var store: JarbasAtomicStore
     private val engine = JarbasVitalEngine()
+    private var state: JarbasSaveState = JarbasSaveState()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -15,41 +16,38 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         store = JarbasAtomicStore(this)
-        var state = store.load()
-        val elapsedMin = ((System.currentTimeMillis() - state.lastTickMs) / 60_000f).coerceAtLeast(0f)
-        state = store.save(engine.applyElapsedMinutes(state, elapsedMin))
+        val loaded = store.load()
+        val elapsedMin = ((System.currentTimeMillis() - loaded.lastTickMs) / 60_000f).coerceAtLeast(0f)
+        state = store.save(engine.applyElapsedMinutes(loaded, elapsedMin))
         render(state)
 
         binding.btnFeed.setOnClickListener {
-            state = state.copy(
+            val next = state.copy(
                 hunger = (state.hunger + 18f).coerceAtMost(100f),
                 overfeedLoad = state.overfeedLoad + 22f,
                 boredom = (state.boredom - 5f).coerceAtLeast(0f)
             )
-            state = engine.awardCareXp(state, 45)
-            state = store.save(state)
+            state = store.save(engine.awardCareXp(next, 45))
             render(state)
         }
 
         binding.btnWater.setOnClickListener {
-            state = state.copy(
+            val next = state.copy(
                 hydration = (state.hydration + 20f).coerceAtMost(100f),
                 overhydrationLoad = state.overhydrationLoad + 24f
             )
-            state = engine.awardCareXp(state, 40)
-            state = store.save(state)
+            state = store.save(engine.awardCareXp(next, 40))
             render(state)
         }
 
         binding.btnClean.setOnClickListener {
             val passes = (state.cleanPassesRequired - 1).coerceAtLeast(0)
-            state = state.copy(
+            val next = state.copy(
                 cleanPassesRequired = passes,
                 hygiene = (state.hygiene + 25f).coerceAtMost(100f),
                 vomitTimerMin = 0f
             )
-            state = engine.awardCareXp(state, 50)
-            state = store.save(state)
+            state = store.save(engine.awardCareXp(next, 50))
             render(state)
         }
     }
