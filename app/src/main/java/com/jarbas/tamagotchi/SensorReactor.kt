@@ -19,7 +19,6 @@ class SensorReactor(
     private var lowGCount = 0
     private var shakeCount = 0
 
-    // Se ainda disparar fácil, aumente estes números
     private val freeFallThresholdG = 0.14
     private val shakeThresholdG = 3.2
     private val impactThresholdG = 5.4
