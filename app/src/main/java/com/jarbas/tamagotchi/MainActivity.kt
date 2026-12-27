@@ -1,74 +1,102 @@
 package com.jarbas.tamagotchi
 
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
+import android.provider.Settings
 import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import com.jarbas.tamagotchi.R
 
 class MainActivity : AppCompatActivity() {
     private lateinit var store: JarbasAtomicStore
+    private lateinit var logs: JarbasLogStore
+    private lateinit var brain: JarbasBrainRouter
     private val engine = JarbasVitalEngine()
     private var state: JarbasSaveState = JarbasSaveState()
-
-    private lateinit var tvStatus: TextView
-    private lateinit var btnFeed: Button
-    private lateinit var btnWater: Button
-    private lateinit var btnClean: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        tvStatus = findViewById(R.id.tvStatus)
-        btnFeed = findViewById(R.id.btnFeed)
-        btnWater = findViewById(R.id.btnWater)
-        btnClean = findViewById(R.id.btnClean)
-
         store = JarbasAtomicStore(this)
+        logs = JarbasLogStore(this)
+        brain = JarbasBrainRouter(this).also { it.initTts() }
+
+        Thread.setDefaultUncaughtExceptionHandler { _, t -> logs.append("CRASH", t) }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO), 101)
+        }
+
+        val tvStatus = findViewById<TextView>(R.id.tvStatus)
         val loaded = store.load()
         val elapsedMin = ((System.currentTimeMillis() - loaded.lastTickMs) / 60_000f).coerceAtLeast(0f)
         state = store.save(engine.applyElapsedMinutes(loaded, elapsedMin))
-        render(state)
+        render(tvStatus, state)
 
-        btnFeed.setOnClickListener {
-            val next = state.copy(
-                hunger = (state.hunger + 18f).coerceAtMost(100f),
-                overfeedLoad = state.overfeedLoad + 22f,
-                boredom = (state.boredom - 5f).coerceAtLeast(0f)
-            )
+        findViewById<Button>(R.id.btnFeed).setOnClickListener {
+            val next = state.copy(hunger = (state.hunger + 18f).coerceAtMost(100f), overfeedLoad = state.overfeedLoad + 22f)
             state = store.save(engine.awardCareXp(next, 45))
-            render(state)
+            brain.speak("Comida recebida.")
+            render(tvStatus, state)
         }
-
-        btnWater.setOnClickListener {
-            val next = state.copy(
-                hydration = (state.hydration + 20f).coerceAtMost(100f),
-                overhydrationLoad = state.overhydrationLoad + 24f
-            )
+        findViewById<Button>(R.id.btnWater).setOnClickListener {
+            val next = state.copy(hydration = (state.hydration + 20f).coerceAtMost(100f), overhydrationLoad = state.overhydrationLoad + 24f)
             state = store.save(engine.awardCareXp(next, 40))
-            render(state)
+            render(tvStatus, state)
         }
-
-        btnClean.setOnClickListener {
-            val passes = (state.cleanPassesRequired - 1).coerceAtLeast(0)
-            val next = state.copy(
-                cleanPassesRequired = passes,
-                hygiene = (state.hygiene + 25f).coerceAtMost(100f),
-                vomitTimerMin = 0f
-            )
+        findViewById<Button>(R.id.btnClean).setOnClickListener {
+            val next = state.copy(cleanPassesRequired = (state.cleanPassesRequired - 1).coerceAtLeast(0), hygiene = (state.hygiene + 25f).coerceAtMost(100f), vomitTimerMin = 0f)
             state = store.save(engine.awardCareXp(next, 50))
-            render(state)
+            render(tvStatus, state)
+        }
+        findViewById<Button>(R.id.btnMedicine).setOnClickListener {
+            val next = state.copy(health = (state.health + 30f).coerceAtMost(100f), status = if (state.status == LifeStatus.DEAD) LifeStatus.DEAD else LifeStatus.HEALTHY)
+            state = store.save(next)
+            render(tvStatus, state)
+        }
+        findViewById<Button>(R.id.btnOverlay).setOnClickListener {
+            if (!Settings.canDrawOverlays(this)) {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            } else {
+                val svc = Intent(this, OverlayService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+            }
+        }
+        findViewById<Button>(R.id.btnCamera).setOnClickListener {
+            startActivity(Intent(MediaStore.ACTION_IMAGE_CAPTURE))
+        }
+        findViewById<Button>(R.id.btnExport).setOnClickListener {
+            val code = JarbasSyncBridge.exportCompactAccount(store, state)
+            (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("jarbas", code))
+            tvStatus.text = "Conta copiada (${code.length} chars)\n\n" + tvStatus.text
+        }
+        findViewById<Button>(R.id.btnLogs).setOnClickListener {
+            tvStatus.text = logs.readTail()
         }
     }
 
-    private fun render(s: JarbasSaveState) {
+    private fun render(tv: TextView, s: JarbasSaveState) {
         val active = s.pets.firstOrNull { it.id == s.activePetId } ?: s.pets.first()
-        tvStatus.text = buildString {
-            appendLine("${active.name} - Nv.${active.level}/${JarbasSaveState.MAX_LEVEL} (${s.status})")
+        val ageDays = (s.totalActiveMinutes / 1440L)
+        val moves = PokemonCombatEngine.unlockedMoves(active.element, active.level).joinToString(", ") { it.name }
+        tv.text = buildString {
+            appendLine("${active.name} - Nv.${active.level}/${JarbasSaveState.MAX_LEVEL} (${s.status}) | Idade: ${ageDays}d")
             appendLine("Fome: ${s.hunger.toInt()}% | Agua: ${s.hydration.toInt()}% | Higiene: ${s.hygiene.toInt()}%")
             appendLine("Saude: ${s.health.toInt()}% | Tedio: ${s.boredom.toInt()}% | XP Hoje: ${s.dailyXpEarned}/${JarbasSaveState.DAILY_XP_CAP}")
-            append("Sujeira passadas: ${s.cleanPassesRequired} | Hash: ${s.integrityHash}")
+            appendLine("Golpes: $moves")
+            append("Hash: ${s.integrityHash}")
         }
+    }
+
+    override fun onDestroy() {
+        brain.shutdown()
+        super.onDestroy()
     }
 }
