@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import com.jarbas.tamagotchi.R
 
 class MainActivity : AppCompatActivity() {
     private lateinit var store: JarbasAtomicStore
