@@ -1,14 +1,5 @@
 package com.jarbas.tamagotchi
 
-import android.app.Service
-import android.content.Intent
-import android.os.IBinder
-
-class OverlayService : Service() {
-    override fun onBind(intent: Intent?): IBinder? = null
-}
-package com.jarbas.tamagotchi
-
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -31,6 +22,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import kotlin.math.abs
 
 class OverlayService : Service() {
     private lateinit var wm: WindowManager
@@ -61,10 +53,19 @@ class OverlayService : Service() {
             else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = 80; y = 320 }
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 80
+            y = 320
+        }
         params = lp
 
-        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var taps = 0
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        var taps = 0
+
         val view = object : View(this) {
             private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#B71C1C") }
             private val visor = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#00E5FF") }
@@ -78,18 +79,24 @@ class OverlayService : Service() {
                 c.drawText(moodText, 24f, 248f, txt)
             }
         }
+
         view.setOnTouchListener { _, ev ->
             when (ev.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    downX = ev.rawX; downY = ev.rawY; startX = lp.x; startY = lp.y; true
+                    downX = ev.rawX
+                    downY = ev.rawY
+                    startX = lp.x
+                    startY = lp.y
+                    true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     lp.x = startX + (ev.rawX - downX).toInt()
                     lp.y = startY + (ev.rawY - downY).toInt()
-                    wm.updateViewLayout(view, lp); true
+                    wm.updateViewLayout(view, lp)
+                    true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (kotlin.math.abs(ev.rawX - downX) < 12 && kotlin.math.abs(ev.rawY - downY) < 12) {
+                    if (abs(ev.rawX - downX) < 12 && abs(ev.rawY - downY) < 12) {
                         taps++
                         moodText = when {
                             taps >= 4 -> { taps = 0; "IRRITADO!" }
@@ -103,6 +110,7 @@ class OverlayService : Service() {
                 else -> false
             }
         }
+
         overlayView = view
         wm.addView(view, lp)
 
@@ -127,6 +135,7 @@ class OverlayService : Service() {
 
     private fun attentionPulse() {
         runCatching {
+            @Suppress("DEPRECATION")
             val vib = getSystemService(VIBRATOR_SERVICE) as Vibrator
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 vib.vibrate(VibrationEffect.createOneShot(180, VibrationEffect.DEFAULT_AMPLITUDE))
