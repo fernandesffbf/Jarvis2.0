@@ -3,7 +3,9 @@ package com.jarbas.tamagotchi
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -12,7 +14,10 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
 import android.widget.Button
+import android.widget.EditText
+import android.widget.Switch
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
@@ -30,6 +35,8 @@ class MainActivity : AppCompatActivity() {
             animHandler.postDelayed(this, 120L)
         }
     }
+
+    private val prefs by lazy { getSharedPreferences("jarbas_prefs", Context.MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,10 +56,56 @@ class MainActivity : AppCompatActivity() {
         requestPermissions(perms.toTypedArray(), 101)
 
         val tvStatus = findViewById<TextView>(R.id.tvStatus)
+        val swOnline = findViewById<Switch>(R.id.swOnlineMode)
+        val etPrompt = findViewById<EditText>(R.id.etPrompt)
+
+        swOnline.isChecked = prefs.getBoolean("online_mode", false)
+        swOnline.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("online_mode", isChecked).apply()
+            val msg = if (isChecked) "Modo Online ativado." else "Modo Offline ativado."
+            stageView.updateState(state, msg, angry = 0)
+            falarComVolume(msg)
+        }
+
         val loaded = store.load()
         val elapsedMin = ((System.currentTimeMillis() - loaded.lastTickMs) / 60_000f).coerceAtLeast(0f)
         state = store.save(engine.applyElapsedMinutes(loaded, elapsedMin))
-        render(tvStatus, state)
+        render(tvStatus, state, "Pronto, senhor.")
+
+        findViewById<Button>(R.id.btnAsk).setOnClickListener {
+            val texto = etPrompt.text.toString().trim()
+            val pergunta = if (texto.isEmpty()) "Oi Jarbas, tudo certo?" else texto
+            brain.rememberFact("ultima_fala", pergunta)
+
+            val providers = if (swOnline.isChecked) loadProviders() else emptyList()
+            val affinity = (state.health / 2f).toInt().coerceIn(0, 100)
+
+            Thread {
+                val resposta = brain.askWithFallback(pergunta, affinity, providers)
+                runOnUiThread {
+                    render(tvStatus, state, resposta)
+                    falarComVolume(resposta)
+                }
+            }.start()
+        }
+
+        findViewById<Button>(R.id.btnApiConfig).setOnClickListener {
+            val input = EditText(this).apply {
+                setText(prefs.getString("api_list", "") ?: "")
+                hint = "nome|https://.../chat/completions|chave|modelo"
+                minLines = 4
+            }
+            AlertDialog.Builder(this)
+                .setTitle("APIs manuais (1 por linha)")
+                .setMessage("Formato: nome|endpoint|apiKey|model\nSe a 1a falhar, o app tenta a próxima.")
+                .setView(input)
+                .setPositiveButton("Salvar") { _, _ ->
+                    prefs.edit().putString("api_list", input.text.toString()).apply()
+                    stageView.updateState(state, "APIs salvas.", angry = 0)
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
 
         findViewById<Button>(R.id.btnFeed).setOnClickListener {
             val next = state.copy(
@@ -60,8 +113,8 @@ class MainActivity : AppCompatActivity() {
                 overfeedLoad = state.overfeedLoad + 22f
             )
             state = store.save(engine.awardCareXp(next, 45))
-            brain.speak("Comida recebida.")
-            render(tvStatus, state)
+            render(tvStatus, state, "Comida recebida.")
+            falarComVolume("Comida recebida.")
         }
 
         findViewById<Button>(R.id.btnWater).setOnClickListener {
@@ -70,7 +123,8 @@ class MainActivity : AppCompatActivity() {
                 overhydrationLoad = state.overhydrationLoad + 24f
             )
             state = store.save(engine.awardCareXp(next, 40))
-            render(tvStatus, state)
+            render(tvStatus, state, "Hidratacao concluida.")
+            falarComVolume("Hidratação concluída.")
         }
 
         findViewById<Button>(R.id.btnClean).setOnClickListener {
@@ -80,7 +134,8 @@ class MainActivity : AppCompatActivity() {
                 vomitTimerMin = 0f
             )
             state = store.save(engine.awardCareXp(next, 50))
-            render(tvStatus, state)
+            render(tvStatus, state, "Setor limpo.")
+            falarComVolume("Setor limpo.")
         }
 
         findViewById<Button>(R.id.btnMedicine).setOnClickListener {
@@ -89,7 +144,8 @@ class MainActivity : AppCompatActivity() {
                 status = if (state.status == LifeStatus.DEAD) LifeStatus.DEAD else LifeStatus.HEALTHY
             )
             state = store.save(next)
-            render(tvStatus, state)
+            render(tvStatus, state, "Remedio aplicado.")
+            falarComVolume("Remédio aplicado.")
         }
 
         findViewById<Button>(R.id.btnOverlay).setOnClickListener {
@@ -126,14 +182,36 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun render(tv: TextView, s: JarbasSaveState) {
-        stageView.updateState(s)
+    private fun loadProviders(): List<ApiProviderConfig> {
+        val raw = prefs.getString("api_list", "") ?: return emptyList()
+        return raw.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .mapNotNull { linha ->
+                val p = linha.split("|")
+                if (p.size >= 4) ApiProviderConfig(p[0].trim(), p[1].trim(), p[2].trim(), p[3].trim())
+                else null
+            }
+    }
+
+    private fun falarComVolume(texto: String) {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (max / 2).coerceAtLeast(1), 0)
+        }
+        brain.speak(texto)
+    }
+
+    private fun render(tv: TextView, s: JarbasSaveState, speech: String? = null) {
+        stageView.updateState(s, speech)
         val active = s.pets.firstOrNull { it.id == s.activePetId } ?: s.pets.first()
         val ageDays = s.totalActiveMinutes / 1440L
         val moves = PokemonCombatEngine.unlockedMoves(active.element, active.level)
             .joinToString(", ") { it.name }
+        val modo = if (prefs.getBoolean("online_mode", false)) "ONLINE" else "OFFLINE"
         tv.text = buildString {
-            appendLine("${active.name} - Nv.${active.level}/${JarbasSaveState.MAX_LEVEL} (${s.status}) | Idade: ${ageDays}d")
+            appendLine("${active.name} - Nv.${active.level}/${JarbasSaveState.MAX_LEVEL} (${s.status}) | $modo | Idade: ${ageDays}d")
             appendLine("Fome: ${s.hunger.toInt()}% | Agua: ${s.hydration.toInt()}% | Higiene: ${s.hygiene.toInt()}%")
             appendLine("Saude: ${s.health.toInt()}% | Tedio: ${s.boredom.toInt()}% | XP Hoje: ${s.dailyXpEarned}/${JarbasSaveState.DAILY_XP_CAP}")
             appendLine("Golpes: $moves")
