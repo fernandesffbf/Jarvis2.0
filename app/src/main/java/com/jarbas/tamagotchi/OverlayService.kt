@@ -175,4 +175,163 @@ class OverlayService : Service() {
 
                 val eyeY = 132f + bob + lookDy
                 if (blink || currentReaction.state == EmoState.SLEEPY) {
-                    c.drawLine(cx - 34f + lookDx, eyeY, cx - 10f + look
+                    c.drawLine(cx - 34f + lookDx, eyeY, cx - 10f + lookDx, eyeY, brow)
+                    c.drawLine(cx + 10f + lookDx, eyeY, cx + 34f + lookDx, eyeY, brow)
+                } else {
+                    c.drawCircle(cx - 21f + lookDx, eyeY, 11f, eye)
+                    c.drawCircle(cx + 21f + lookDx, eyeY, 11f, eye)
+                }
+
+                if (currentReaction.state == EmoState.ANGRY || currentReaction.state == EmoState.ANNOYED) {
+                    c.drawLine(cx - 36f + lookDx, eyeY - 24f, cx - 8f + lookDx, eyeY - 12f, brow)
+                    c.drawLine(cx + 36f + lookDx, eyeY - 24f, cx + 8f + lookDx, eyeY - 12f, brow)
+                }
+            }
+        }
+
+        view.setOnTouchListener { _, ev ->
+            when (ev.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.rawX; downY = ev.rawY; startX = baseX; startY = lp.y; true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    baseX = startX + (ev.rawX - downX).toInt()
+                    lp.x = baseX
+                    lp.y = startY + (ev.rawY - downY).toInt()
+                    wm.updateViewLayout(view, lp)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (abs(ev.rawX - downX) < 14 && abs(ev.rawY - downY) < 14) {
+                        taps++
+                        val reaction = EmoReactionEngine.fromTap(taps)
+                        if (taps >= 4) taps = 0
+                        triggerReaction(reaction, view, useFlash = false)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        runCatching {
+            overlayView = view
+            wm.addView(view, lp)
+        }.onFailure { logs.append("OVERLAY_ADD", it) }
+
+        reactor = SensorReactor(this) { evt ->
+            val reaction = EmoReactionEngine.fromSensor(evt)
+            val now = System.currentTimeMillis()
+            val allowFlash = (evt == "FREE_FALL_DROP" || evt == "IMPACT") && (now - lastFlashMs > 45_000L)
+            if (allowFlash) lastFlashMs = now
+            triggerReaction(reaction, view, useFlash = allowFlash)
+        }.also { it.start() }
+
+        handler.post(object : Runnable {
+            override fun run() {
+                animTick += 0.3f
+                val now = System.currentTimeMillis()
+
+                if (reactionUntilMs > 0L && now > reactionUntilMs) {
+                    reactionUntilMs = 0L
+                    currentReaction = EmoReaction(
+                        state = EmoState.IDLE_SCAN,
+                        bubbleText = "Na escuta",
+                        speechText = null,
+                        lookX = 0f,
+                        lookY = 0f,
+                        shakeIntensity = 0f,
+                        durationMs = 0L
+                    )
+                }
+
+                // Tremor curto estilo EMO sem perder baseX
+                val intensity = currentReaction.shakeIntensity
+                if (intensity > 0.5f && now <= reactionUntilMs) {
+                    shakeOffsetX = (sin(animTick * 7.5) * intensity * 2.4).toInt()
+                } else {
+                    shakeOffsetX = 0
+                }
+
+                lpRef?.let { params ->
+                    val targetX = baseX + shakeOffsetX
+                    if (params.x != targetX) {
+                        params.x = targetX
+                        runCatching { wm.updateViewLayout(view, params) }
+                    }
+                }
+
+                view.invalidate()
+                handler.postDelayed(this, 110L)
+            }
+        })
+
+        handler.postDelayed(object : Runnable {
+            override fun run() {
+                if (System.currentTimeMillis() > reactionUntilMs) {
+                    val reaction = EmoReactionEngine.ambientTick(store.load())
+                    triggerReaction(reaction, view, useFlash = false, vibrate = false)
+                }
+                handler.postDelayed(this, 25_000L)
+            }
+        }, 25_000L)
+    }
+
+    private fun triggerReaction(
+        reaction: EmoReaction,
+        view: View,
+        useFlash: Boolean,
+        vibrate: Boolean = reaction.shakeIntensity >= 2.5f
+    ) {
+        currentReaction = reaction
+        reactionUntilMs = System.currentTimeMillis() + reaction.durationMs.coerceAtLeast(1500L)
+        reaction.speechText?.let { speak(it) }
+        view.invalidate()
+        if (vibrate || useFlash) {
+            attentionPulse(useFlash = useFlash)
+        }
+    }
+
+    private fun speak(text: String) {
+        if (ttsReady) {
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarbas_ov")
+        }
+    }
+
+    private fun attentionPulse(useFlash: Boolean = false) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            val vib = getSystemService(VIBRATOR_SERVICE) as Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vib.vibrate(VibrationEffect.createOneShot(140, VibrationEffect.DEFAULT_AMPLITUDE))
+            }
+            if (useFlash) {
+                val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                cm.cameraIdList.firstOrNull()?.let { id ->
+                    cm.setTorchMode(id, true)
+                    handler.postDelayed({ runCatching { cm.setTorchMode(id, false) } }, 120L)
+                }
+            }
+        }
+    }
+
+    private fun startForegroundSafe() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel("jarbas_fg", "J.A.R.B.A.S.", NotificationManager.IMPORTANCE_LOW)
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
+            val n = Notification.Builder(this, "jarbas_fg")
+                .setContentTitle("J.A.R.B.A.S. ativo")
+                .setSmallIcon(android.R.drawable.ic_menu_compass)
+                .build()
+            startForeground(1, n)
+        }
+    }
+
+    override fun onDestroy() {
+        reactor.stop()
+        handler.removeCallbacksAndMessages(null)
+        tts?.shutdown()
+        overlayView?.let { runCatching { wm.removeView(it) } }
+        super.onDestroy()
+    }
+}
