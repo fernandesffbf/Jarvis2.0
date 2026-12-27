@@ -26,6 +26,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var brain: JarbasBrainRouter
     private lateinit var stageView: JarbasStageView
     private val engine = JarbasVitalEngine()
+    private val offlineChat by lazy { JarbasOfflineChat(this) }
     private var state: JarbasSaveState = JarbasSaveState()
 
     private val animHandler = Handler(Looper.getMainLooper())
@@ -77,11 +78,22 @@ class MainActivity : AppCompatActivity() {
             val pergunta = if (texto.isEmpty()) "Oi Jarbas, tudo certo?" else texto
             brain.rememberFact("ultima_fala", pergunta)
 
-            val providers = if (swOnline.isChecked) loadProviders() else emptyList()
+            val onlineAtivo = swOnline.isChecked
+            val providers = if (onlineAtivo) loadProviders() else emptyList()
             val affinity = (state.health / 2f).toInt().coerceIn(0, 100)
 
             Thread {
-                val resposta = brain.askWithFallback(pergunta, affinity, providers)
+                val resposta = if (onlineAtivo && providers.isNotEmpty()) {
+                    val onlineResp = brain.askWithFallback(pergunta, affinity, providers)
+                    if (onlineResp.isBlank() || onlineResp.startsWith("ERRO", ignoreCase = true)) {
+                        offlineChat.reply(pergunta, state)
+                    } else {
+                        onlineResp
+                    }
+                } else {
+                    offlineChat.reply(pergunta, state)
+                }
+
                 runOnUiThread {
                     render(tvStatus, state, resposta)
                     falarComVolume(resposta)
