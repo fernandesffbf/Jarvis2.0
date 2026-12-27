@@ -38,6 +38,7 @@ class OverlayService : Service() {
     private var moodText = "Opa, senhor!"
     private var anger = 0
     private var animTick = 0f
+    private var lastFlashMs = 0L
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -97,11 +98,9 @@ class OverlayService : Service() {
 
             override fun onDraw(c: Canvas) {
                 val bob = (sin(animTick.toDouble()) * 6.0).toFloat()
-                // Balão superior
                 c.drawRoundRect(12f, 8f, 308f, 54f, 16f, 16f, bubble)
                 c.drawText(moodText.take(22), 24f, 38f, txt)
 
-                // Corpo mecha
                 c.drawRoundRect(74f, 74f + bob, 246f, 246f + bob, 44f, 44f, body)
                 c.drawRoundRect(102f, 102f + bob, 218f, 162f + bob, 20f, 20f, visor)
 
@@ -179,7 +178,15 @@ class OverlayService : Service() {
             }
             speak(moodText)
             view.invalidate()
-            attentionPulse()
+
+            val now = System.currentTimeMillis()
+            val allowFlash = (evt == "FREE_FALL_DROP" || evt == "IMPACT") && (now - lastFlashMs > 45_000L)
+            if (allowFlash) {
+                lastFlashMs = now
+                attentionPulse(useFlash = true)
+            } else if (evt == "SHAKE") {
+                attentionPulse(useFlash = false)
+            }
         }.also { it.start() }
 
         handler.post(object : Runnable {
@@ -197,7 +204,7 @@ class OverlayService : Service() {
                     moodText = "Tédio total!"
                     speak("Ei, tô no tédio aqui.")
                     view.invalidate()
-                    attentionPulse()
+                    attentionPulse(useFlash = false)
                 }
                 handler.postDelayed(this, 60_000L)
             }
@@ -210,17 +217,19 @@ class OverlayService : Service() {
         }
     }
 
-    private fun attentionPulse() {
+    private fun attentionPulse(useFlash: Boolean = false) {
         runCatching {
             @Suppress("DEPRECATION")
             val vib = getSystemService(VIBRATOR_SERVICE) as Vibrator
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vib.vibrate(VibrationEffect.createOneShot(180, VibrationEffect.DEFAULT_AMPLITUDE))
+                vib.vibrate(VibrationEffect.createOneShot(140, VibrationEffect.DEFAULT_AMPLITUDE))
             }
-            val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            cm.cameraIdList.firstOrNull()?.let { id ->
-                cm.setTorchMode(id, true)
-                handler.postDelayed({ runCatching { cm.setTorchMode(id, false) } }, 140L)
+            if (useFlash) {
+                val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                cm.cameraIdList.firstOrNull()?.let { id ->
+                    cm.setTorchMode(id, true)
+                    handler.postDelayed({ runCatching { cm.setTorchMode(id, false) } }, 120L)
+                }
             }
         }
     }
