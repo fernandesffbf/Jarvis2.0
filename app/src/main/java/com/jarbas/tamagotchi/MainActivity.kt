@@ -120,43 +120,66 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnFeed).setOnClickListener {
+            if (state.hunger >= 85f) {
+                render(tvStatus, state, "Tô satisfeito agora.")
+                return@setOnClickListener
+            }
+            stageView.focusZone(JarbasStageView.RoomZone.FRIDGE)
             val next = state.copy(
-                hunger = (state.hunger + 18f).coerceAtMost(100f),
-                overfeedLoad = state.overfeedLoad + 22f
+                hunger = (state.hunger + 10f).coerceAtMost(100f),
+                overfeedLoad = (state.overfeedLoad + 15f).coerceAtMost(100f)
             )
-            state = store.save(engine.awardCareXp(next, 45))
-            render(tvStatus, state, "Comida recebida.")
+            state = store.save(engine.awardCareXp(next, 12))
+            render(tvStatus, state, "Comida guardada na dispensa.")
             falarComVolume("Comida recebida.")
         }
 
         findViewById<Button>(R.id.btnWater).setOnClickListener {
+            if (state.hydration >= 85f) {
+                render(tvStatus, state, "Já tô hidratado.")
+                return@setOnClickListener
+            }
+            stageView.focusZone(JarbasStageView.RoomZone.FRIDGE)
             val next = state.copy(
-                hydration = (state.hydration + 20f).coerceAtMost(100f),
-                overhydrationLoad = state.overhydrationLoad + 24f
+                hydration = (state.hydration + 12f).coerceAtMost(100f),
+                overhydrationLoad = (state.overhydrationLoad + 15f).coerceAtMost(100f)
             )
-            state = store.save(engine.awardCareXp(next, 40))
-            render(tvStatus, state, "Hidratacao concluida.")
+            state = store.save(engine.awardCareXp(next, 10))
+            render(tvStatus, state, "Água reposta.")
             falarComVolume("Hidratação concluída.")
         }
 
         findViewById<Button>(R.id.btnClean).setOnClickListener {
+            if (state.hygiene >= 80f && state.cleanPassesRequired <= 0) {
+                render(tvStatus, state, "O quarto já tá limpo.")
+                return@setOnClickListener
+            }
+            stageView.focusZone(JarbasStageView.RoomZone.BATH)
             val next = state.copy(
                 cleanPassesRequired = (state.cleanPassesRequired - 1).coerceAtLeast(0),
-                hygiene = (state.hygiene + 25f).coerceAtMost(100f),
+                hygiene = (state.hygiene + 15f).coerceAtMost(100f),
                 vomitTimerMin = 0f
             )
-            state = store.save(engine.awardCareXp(next, 50))
-            render(tvStatus, state, "Setor limpo.")
+            state = store.save(engine.awardCareXp(next, 12))
+            render(tvStatus, state, "Banho e limpeza feitos.")
             falarComVolume("Setor limpo.")
         }
 
         findViewById<Button>(R.id.btnMedicine).setOnClickListener {
+            val needsMed = state.status == LifeStatus.SICK ||
+                state.status == LifeStatus.CRITICAL ||
+                state.health < 75f
+            if (!needsMed) {
+                render(tvStatus, state, "Tô saudável, não preciso de remédio.")
+                return@setOnClickListener
+            }
+            stageView.focusZone(JarbasStageView.RoomZone.MEDS)
             val next = state.copy(
-                health = (state.health + 30f).coerceAtMost(100f),
+                health = (state.health + 20f).coerceAtMost(100f),
                 status = if (state.status == LifeStatus.DEAD) LifeStatus.DEAD else LifeStatus.HEALTHY
             )
             state = store.save(next)
-            render(tvStatus, state, "Remedio aplicado.")
+            render(tvStatus, state, "Remédio aplicado.")
             falarComVolume("Remédio aplicado.")
         }
 
